@@ -44,6 +44,16 @@ all = [
     "SQLAlchemy>=2.0",
 ]
 
+test = [
+    "pytest",
+    "pytest-cov",
+    "pytest-asyncio",
+    "httpx2",
+    # Temporary test-only constraint: FastAPI imports a deprecated OpenTelemetry module.
+    # Remove after the upstream import is fixed; retain warnings-as-errors.
+    "opentelemetry-api<1.46",
+]
+
 [project.urls]
 Homepage = "https://github.com/alonsovndev/python-auth-library"
 Repository = "https://github.com/alonsovndev/python-auth-library"

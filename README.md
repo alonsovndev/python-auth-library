@@ -47,7 +47,7 @@ from pyauthkit.fastapi import build_auth_router, install
 from myapp.auth import MyUserStore, MyRegistrationBuilder, MyEmailSender
 
 config = AuthConfig(
-    secret_key=os.environ["AUTH_SECRET_KEY"],   # ≥ 32 chars
+    secret_key=os.environ["AUTH_SECRET_KEY"],  # ≥ 32 chars
     audience="myapp",
     issuer="myapp",
 )
@@ -59,7 +59,7 @@ container = AuthContainer(
 )
 
 app = FastAPI()
-install(app, container)                  # sets app.state.auth + error handlers
+install(app, container)  # sets app.state.auth + error handlers
 app.include_router(build_auth_router(container))
 ```
 
@@ -84,9 +84,11 @@ from typing import Annotated
 from fastapi import Depends
 from pyauthkit.fastapi import get_request_context, require_roles
 
+
 @router.get("/projects")
 async def list_projects(ctx: Annotated[..., Depends(get_request_context)]):
     return {"user_id": ctx.user_id, "role": ctx.role}
+
 
 admin_only = require_roles("admin")
 ```
@@ -102,8 +104,8 @@ allow-list.
 AuthConfig(
     ...,
     trusted_origins=("https://app.example.com",),
-    allow_localhost_origins=True,          # http://localhost:PORT during development
-    cookie_secure=True,                    # set False only over plain HTTP
+    allow_localhost_origins=True,  # http://localhost:PORT during development
+    cookie_secure=True,  # set False only over plain HTTP
 )
 ```
 
@@ -144,7 +146,7 @@ and known-weak values) unless `validate_secret=False` (tests only).
 ## Development
 
 ```bash
-pip install -e ".[all]" pytest pytest-cov ruff mypy pytest-asyncio
+pip install -e ".[all,test]" ruff mypy
 ruff check .
 ruff format --check .
 mypy src

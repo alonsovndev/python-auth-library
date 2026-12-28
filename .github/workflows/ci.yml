@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main, dev]
+    branches: [main]
   pull_request:
 
 permissions:
@@ -16,7 +16,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: pip install -e ".[fastapi,sqlalchemy]" pytest pytest-cov ruff mypy
+      - run: pip install -e ".[all,test]" ruff mypy
       - run: ruff check .
       - run: ruff format --check .
       - run: mypy src
@@ -32,5 +32,5 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python-version }}
-      - run: pip install -e ".[all]" pytest pytest-cov pytest-asyncio
+      - run: pip install -e ".[all,test]"
       - run: pytest --cov=pyauthkit --cov-report=term-missing

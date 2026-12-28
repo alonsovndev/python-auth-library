@@ -30,13 +30,6 @@ WEAK_SECRETS = frozenset(
     }
 )
 
-_DECODE_OPTIONS: dict[str, Any] = {
-    "require": ["exp", "iat", "sub", "aud", "iss"],
-    "verify_exp": True,
-    "verify_aud": True,
-    "verify_iss": True,
-}
-
 
 class TokenService:
     """Creates and verifies access and refresh tokens for one :class:`AuthConfig`."""
@@ -139,7 +132,12 @@ class TokenService:
             algorithms=[self.config.algorithm],
             audience=self.config.audience,
             issuer=self.config.issuer,
-            options=_DECODE_OPTIONS,
+            options={
+                "require": ["exp", "iat", "sub", "aud", "iss"],
+                "verify_exp": True,
+                "verify_aud": True,
+                "verify_iss": True,
+            },
         )
         return payload
 
