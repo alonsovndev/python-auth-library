@@ -8,10 +8,11 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime, timezone
-from typing import cast
+from typing import Any, cast
 
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.engine import CursorResult
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from pyauthkit.codes import OneTimeCode
@@ -173,7 +174,7 @@ class SqlRevocationStore:
             )
             result = await session.execute(stmt)
             await session.commit()
-            return bool(result.rowcount > 0)
+            return bool(cast("CursorResult[Any]", result).rowcount > 0)
 
     async def contains(self, token_hash: str) -> bool:
         async with self._session_factory() as session:
