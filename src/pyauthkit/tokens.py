@@ -30,6 +30,7 @@ WEAK_SECRETS = frozenset(
     }
 )
 
+
 class TokenService:
     """Creates and verifies access and refresh tokens for one :class:`AuthConfig`."""
 
