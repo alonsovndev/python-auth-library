@@ -27,7 +27,7 @@ from pyauthkit.services.refresh import RefreshTokenService
 from pyauthkit.services.register import RegisterService
 from pyauthkit.services.verification import ResendVerificationService, VerifyEmailService
 
-PASSWORD = "abcd1234"
+PASSWORD = "test passphrase one"
 
 
 @dataclass
@@ -175,12 +175,12 @@ async def test_password_reset_flow(container: AuthContainer, flows: Flows) -> No
     code = container.email_sender.last_code()
 
     await flows.confirm_reset.execute(
-        ResetPasswordRequest(email="user@example.com", code=code, new_password="newpass123")
+        ResetPasswordRequest(email="user@example.com", code=code, new_password="replacement passphrase two")
     )
 
     with pytest.raises(InvalidCredentialsError):
         await flows.login.execute(LoginRequest(email="user@example.com", password=PASSWORD))
-    tokens = await flows.login.execute(LoginRequest(email="user@example.com", password="newpass123"))
+    tokens = await flows.login.execute(LoginRequest(email="user@example.com", password="replacement passphrase two"))
     assert tokens.access_token
 
 
@@ -270,3 +270,59 @@ async def test_refresh_rejects_revoked_session_version(container: AuthContainer,
 @pytest.mark.asyncio
 async def test_logout_with_invalid_token_is_idempotent(flows: Flows) -> None:
     assert (await flows.logout.execute("not-a-token")).message == "Logged out successfully."
+
+
+@pytest.mark.asyncio
+async def test_verified_owner_password_replaces_unverified_credentials(container: AuthContainer, flows: Flows) -> None:
+    await flows.register.execute(RegisterRequest(email="user@example.com", password=PASSWORD, display_name="User"))
+    owner_password = "owner selected passphrase"
+    await flows.verify.execute(
+        VerifyEmailRequest(email="user@example.com", code=container.email_sender.last_code(), password=owner_password)
+    )
+    with pytest.raises(InvalidCredentialsError):
+        await flows.login.execute(LoginRequest(email="user@example.com", password=PASSWORD))
+    assert (await flows.login.execute(LoginRequest(email="user@example.com", password=owner_password))).access_token
+
+
+@pytest.mark.asyncio
+async def test_default_hasher_and_legacy_login(container: AuthContainer, flows: Flows) -> None:
+    from pyauthkit import Argon2idPasswordHasher, BcryptPasswordHasher
+
+    defaults = AuthContainer(container.config, container.users, container.email_sender, container.registration_builder)
+    assert isinstance(defaults.password_hasher, Argon2idPasswordHasher)
+    await register_and_verify(container, flows)
+    user = await container.users.find_by_email("user@example.com")
+    assert user is not None
+    assert user.password_hash.startswith("$argon2id$")
+
+    # Existing legacy credentials still authenticate; the host owns atomic migration.
+    user.set_password_hash(await BcryptPasswordHasher().hash("legacy123"))
+    await container.users.save(user)
+    assert (await flows.login.execute(LoginRequest(email="user@example.com", password="legacy123"))).access_token
+    assert user.password_hash.startswith("$2")
+
+
+@pytest.mark.asyncio
+async def test_unknown_account_runs_dummy_hash_and_records_failure(container: AuthContainer, flows: Flows) -> None:
+    from unittest.mock import AsyncMock
+
+    hasher = container.password_hasher
+    hash_spy = AsyncMock(wraps=hasher.hash)
+    hasher.hash = hash_spy
+    with pytest.raises(InvalidCredentialsError):
+        await flows.login.execute(LoginRequest(email="unknown@example.com", password=PASSWORD))
+    hash_spy.assert_awaited_once()
+    assert await container.lockout_service.get_failed_attempts("unknown@example.com") == 1
+
+
+@pytest.mark.asyncio
+async def test_overlong_login_does_not_hash(container: AuthContainer, flows: Flows) -> None:
+    from unittest.mock import AsyncMock
+
+    from pyauthkit.config import MAX_PASSWORD_LENGTH
+
+    hash_spy = AsyncMock()
+    container.password_hasher.hash = hash_spy
+    with pytest.raises(InvalidCredentialsError):
+        await flows.login.execute(LoginRequest(email="unknown@example.com", password="a" * (MAX_PASSWORD_LENGTH + 1)))
+    hash_spy.assert_not_awaited()

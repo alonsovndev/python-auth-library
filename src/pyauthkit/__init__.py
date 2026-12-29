@@ -41,7 +41,7 @@ from pyauthkit.errors import (
     VerificationRateLimitedError,
 )
 from pyauthkit.lockout import AccountLockoutService, InMemoryLockoutStore, LockoutState, LockoutStore
-from pyauthkit.passwords import BcryptPasswordHasher, PasswordHasher, PasswordPolicy
+from pyauthkit.passwords import Argon2idPasswordHasher, BcryptPasswordHasher, PasswordHasher, PasswordPolicy
 from pyauthkit.ports import AuthUser, EmailSender, RegistrationBuilder, RegistrationData, UserStore
 from pyauthkit.revocation import InMemoryRevocationStore, RevocationStore, TokenRevocationService, hash_token
 from pyauthkit.services.email_links import EmailLinks
@@ -66,6 +66,7 @@ except PackageNotFoundError:  # pragma: no cover - running from a source tree wi
 __all__ = [
     "AccountLockedError",
     "AccountLockoutService",
+    "Argon2idPasswordHasher",
     "AuthConfig",
     "AuthConfigError",
     "AuthContainer",

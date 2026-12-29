@@ -21,7 +21,7 @@ class LoginRequest(BaseModel):
     model_config = _CAMEL
 
     email: EmailStr
-    password: str
+    password: str = Field(repr=False)
     remember_me: bool = False
 
 
@@ -44,19 +44,19 @@ class RegisterRequest(BaseModel):
     model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True, extra="forbid")
 
     email: EmailStr
-    password: str
+    password: str = Field(repr=False)
     display_name: str
     attributes: dict[str, Any] = Field(default_factory=dict)
 
 
 class VerifyEmailRequest(BaseModel):
-    """Inputs for ``POST /verify-email``. ``password`` lets an invitee set one here."""
+    """Verify email ownership and establish the owner-chosen password."""
 
     model_config = _CAMEL
 
     email: EmailStr
     code: str = Field(min_length=6, max_length=16)
-    password: str | None = Field(default=None, max_length=72)
+    password: str = Field(repr=False)
 
 
 class ResendRequest(BaseModel):
@@ -74,7 +74,7 @@ class ResetPasswordRequest(BaseModel):
 
     email: EmailStr
     code: str
-    new_password: str
+    new_password: str = Field(repr=False)
 
 
 class UserInfo(BaseModel):

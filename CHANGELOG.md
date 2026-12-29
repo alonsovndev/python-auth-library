@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Use Argon2id for new passwords by default, support legacy bcrypt verification with
+  an explicit byte limit, and expose a host-controlled hash upgrade helper.
+- Adopt a length-first 15–256-character policy with an injectable local blocklist;
+  support existing valid shorter passwords on login.
+- Require the email owner to choose a password when verifying their account, and
+  avoid exposing submitted credentials in auth validation errors and password DTO representations.
+- Perform comparable hash work for unknown/inactive accounts; mixed legacy and current
+  hashing algorithms and distributed abuse controls require further review.
+
 - Strengthen JWT purpose, identity and session claim validation; prohibit reserved custom
   claim overrides and restrict the built-in signing algorithms to HMAC variants.
 - Keep refresh-token revocation for the validated token lifetime and check the current
