@@ -14,6 +14,8 @@ from typing import Literal
 # Excludes 0, 1, O, I (visually ambiguous) so codes survive being read aloud or retyped.
 DEFAULT_ONE_TIME_CODE_ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ"
 DEFAULT_ONE_TIME_CODE_LENGTH = 6
+DEFAULT_MIN_PASSWORD_LENGTH = 15
+MAX_PASSWORD_LENGTH = 256
 
 
 @dataclass(frozen=True)
@@ -65,7 +67,7 @@ class AuthConfig:
     progressive_lockout: bool = True
     attempt_window_minutes: int = 15
 
-    min_password_length: int = 8
+    min_password_length: int = DEFAULT_MIN_PASSWORD_LENGTH
 
     one_time_code_length: int = DEFAULT_ONE_TIME_CODE_LENGTH
     one_time_code_alphabet: str = DEFAULT_ONE_TIME_CODE_ALPHABET
@@ -87,4 +89,10 @@ class AuthConfig:
     frontend_base_url: str = ""
 
 
-__all__ = ["DEFAULT_ONE_TIME_CODE_ALPHABET", "DEFAULT_ONE_TIME_CODE_LENGTH", "AuthConfig"]
+__all__ = [
+    "DEFAULT_MIN_PASSWORD_LENGTH",
+    "DEFAULT_ONE_TIME_CODE_ALPHABET",
+    "DEFAULT_ONE_TIME_CODE_LENGTH",
+    "MAX_PASSWORD_LENGTH",
+    "AuthConfig",
+]

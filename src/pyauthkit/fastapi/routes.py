@@ -6,13 +6,15 @@ Call :func:`pyauthkit.fastapi.install` once to set the container and error handl
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Coroutine, Sequence
 from enum import Enum
 from typing import Any, cast
 
 import jwt
 from fastapi import APIRouter, HTTPException, Request, Response, status
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from fastapi.routing import APIRoute
 
 from pyauthkit.container import AuthContainer
 from pyauthkit.dtos import (
@@ -49,6 +51,27 @@ from pyauthkit.services.register import RegisterService
 from pyauthkit.services.verification import ResendVerificationService, VerifyEmailService
 
 
+class _AuthRoute(APIRoute):
+    """Keep submitted credential values out of auth validation errors."""
+
+    def get_route_handler(self) -> Callable[[Request], Coroutine[Any, Any, Response]]:
+        handler = super().get_route_handler()
+
+        async def validated(request: Request) -> Response:
+            try:
+                return await handler(request)
+            except RequestValidationError as exc:
+                # Default validation errors may include the rejected input or the whole
+                # request body. Preserve field locations and error types, not secrets.
+                errors = [
+                    {"loc": error.get("loc", ()), "type": error.get("type", "invalid"), "msg": "Invalid request field"}
+                    for error in exc.errors()
+                ]
+                raise RequestValidationError(errors) from None
+
+        return validated
+
+
 def _limit(limiter: Any, spec: str, endpoint: Callable[..., Any]) -> Callable[..., Any]:
     return endpoint if limiter is None else limiter.limit(spec)(endpoint)
 
@@ -69,7 +92,9 @@ def build_auth_router(
             the reference rate limits are applied per route.
         tags: OpenAPI tags (default ``["auth"]``).
     """
-    router = APIRouter(prefix=prefix, tags=cast("list[str | Enum]", list(tags) if tags else ["auth"]))
+    router = APIRouter(
+        prefix=prefix, tags=cast("list[str | Enum]", list(tags) if tags else ["auth"]), route_class=_AuthRoute
+    )
 
     login_service = LoginService(
         container.users, container.token_service, container.password_hasher, container.lockout_service

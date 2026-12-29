@@ -11,7 +11,7 @@ from conftest import make_container
 from pyauthkit import AuthConfig
 from pyauthkit.fastapi import build_auth_router, get_current_user, install
 
-PASSWORD = "abcd1234"
+PASSWORD = "test passphrase one"
 
 
 class Client:
@@ -140,3 +140,42 @@ def test_refresh_endpoint_rotates(config: AuthConfig) -> None:
 
     replay = client.http.post("/auth/refresh", json={"refreshToken": refresh_token})
     assert replay.status_code == 401
+
+
+def test_email_verification_requires_owner_password(config: AuthConfig) -> None:
+    client = Client(config)
+    email = "user@example.com"
+    assert (
+        client.http.post(
+            "/auth/register", json={"email": email, "password": PASSWORD, "displayName": "User"}
+        ).status_code
+        == 201
+    )
+    code = client.container.email_sender.last_code()
+    rejected = client.http.post("/auth/verify-email", json={"email": email, "code": code})
+    assert rejected.status_code == 422
+    assert code not in rejected.text
+    assert "input" not in rejected.json()["detail"][0]
+    assert rejected.json()["detail"][0]["loc"] == ["body", "password"]
+    assert (
+        client.http.post("/auth/verify-email", json={"email": email, "code": code, "password": PASSWORD}).status_code
+        == 200
+    )
+
+
+def test_long_passphrase_works_end_to_end(config: AuthConfig) -> None:
+    client = Client(config)
+    email = "user@example.com"
+    password = "🔒" * 80
+    assert (
+        client.http.post(
+            "/auth/register", json={"email": email, "password": password, "displayName": "User"}
+        ).status_code
+        == 201
+    )
+    code = client.container.email_sender.last_code()
+    assert (
+        client.http.post("/auth/verify-email", json={"email": email, "code": code, "password": password}).status_code
+        == 200
+    )
+    assert client.http.post("/auth/login", json={"email": email, "password": password}).status_code == 200

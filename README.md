@@ -1,7 +1,7 @@
 # pyauthkit
 
 A framework-agnostic authentication toolkit for Python backends: JWT access/refresh
-rotation, bcrypt password hashing, progressive account lockout, one-time codes backed by
+rotation, Argon2id password hashing with legacy bcrypt verification, progressive account lockout, one-time codes backed by
 hashes, and optional FastAPI + SQLAlchemy integrations.
 
 It is a library, not a service: your application owns its user model and persistence; the
@@ -15,8 +15,8 @@ toolkit supplies the security machinery around them through small port interface
 - **Token service** — short-lived access + single-use refresh tokens with audience/issuer
   validation, per-type rejection (an access token can never be used as a refresh token and
   vice versa), `tv` (token-version) claim for force-logout, and extra claims per account.
-- **Password hashing** — async bcrypt (off the event loop) behind a swappable
-  `PasswordHasher` protocol, plus a configurable `PasswordPolicy`.
+- **Password hashing** — Argon2id via argon2-cffi by default, legacy bcrypt verification,
+  bounded asynchronous hashing and a configurable length-first `PasswordPolicy`.
 - **Progressive lockout** — configurable failure threshold with escalating durations
   (15 / 30 / 60 / 120 min) behind a pluggable store.
 - **Revocation** — refresh-token rotation with hash-at-rest replay protection.
@@ -47,7 +47,7 @@ until official publication has been separately approved.
 import os
 
 from fastapi import FastAPI
-from pyauthkit import AuthConfig, AuthContainer
+from pyauthkit import Argon2idPasswordHasher, AuthConfig, AuthContainer
 from pyauthkit.fastapi import build_auth_router, install
 
 # 1. Implement the ports on your own model/repository/email sender.
@@ -59,11 +59,13 @@ config = AuthConfig(
     audience="myapp",
     issuer="myapp",
 )
+hasher = Argon2idPasswordHasher()
 container = AuthContainer(
     config,
     users=MyUserStore(),
     email_sender=MyEmailSender(),
-    registration_builder=MyRegistrationBuilder(),
+    registration_builder=MyRegistrationBuilder(hasher),
+    password_hasher=hasher,
 )
 
 app = FastAPI()
@@ -76,7 +78,7 @@ The router exposes:
 | Method | Path | Purpose |
 | --- | --- | --- |
 | POST | `/auth/register` | start an account, emails a verification code |
-| POST | `/auth/verify-email` | confirm the code (optionally set a password) |
+| POST | `/auth/verify-email` | confirm the code and set the owner-chosen password |
 | POST | `/auth/resend-verification` | reissue the verification code |
 | POST | `/auth/login` | credentials → access/refresh pair |
 | POST | `/auth/refresh` | rotate the single-use refresh token |
@@ -129,7 +131,7 @@ from pyauthkit.services.login import LoginService
 
 tokens = await LoginService(
     container.users, container.token_service, container.password_hasher, container.lockout_service
-).execute(LoginRequest(email="a@b.com", password="abcd1234"))
+).execute(LoginRequest(email="a@b.com", password="example long passphrase"))
 ```
 
 ## Ports (implement these)
@@ -143,6 +145,45 @@ tokens = await LoginService(
 
 Built-in in-memory implementations exist for code stores, lockout and revocation; swap in
 the Postgres adapters (`pyauthkit.sqlalchemy`) or Redis for multi-instance deployments.
+
+## Password policy and legacy migration
+
+New credentials use Argon2id through the maintained [argon2-cffi](https://argon2-cffi.readthedocs.io/en/stable/)
+library. The default policy requires 15–256 characters, accepts passphrases and Unicode,
+and does not require particular character classes. A small built-in common-password list
+is only a baseline: configure a maintained local compromised-password list and
+context-aware checks for production. Do not send plaintext passwords to an external service.
+
+The registration builder must use the same hasher as the auth container. Email verification
+now requires a password selected by the verified owner; clients must send `password` with
+the verification code, even for self-registration. Password lengths are checked by the
+service before hashing rather than trusting only frontend controls.
+
+Legacy bcrypt hashes remain valid for inputs up to 72 UTF-8 bytes. Old passwords outside
+that limit require recovery rather than silently truncating. Existing shorter valid
+passwords can still sign in; the strengthened policy applies when setting new credentials.
+
+Hosts can migrate verified legacy credentials using the built-in helper:
+
+```python
+verified, replacement = await hasher.verify_and_upgrade(plain_password, stored_hash)
+```
+
+The helper returns a replacement only for a successfully verified bcrypt hash. Persist
+it with an atomic compare-and-set against the original hash and current account/session
+state; do not save a previously fetched account wholesale. The toolkit does not
+automatically rewrite host credentials because its generic user-store port cannot
+guarantee that operation is atomic. For users who do not log in, use a reviewed
+password-reset path. Existing Argon2id hashes are not automatically downgraded or rewritten.
+
+The default hasher bounds memory-heavy concurrent operations per instance, not global
+request concurrency. Benchmark work factors and add shared admission and abuse limits
+for the deployment. If using an explicitly injected bcrypt-only implementation as
+a transitional measure, note its 72-byte limit and the need to migrate to Argon2id.
+
+See [OWASP Password Storage](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html)
+and [NIST SP 800-63B-4](https://pages.nist.gov/800-63-4/sp800-63b.html) for the design background.
+These defaults are not a claim of standards certification.
 
 ## Configuration
 

@@ -12,7 +12,7 @@ from collections.abc import Awaitable, Callable
 from pyauthkit.codes import CodeStore, InMemoryCodeStore
 from pyauthkit.config import AuthConfig
 from pyauthkit.lockout import AccountLockoutService
-from pyauthkit.passwords import BcryptPasswordHasher, PasswordHasher, PasswordPolicy
+from pyauthkit.passwords import Argon2idPasswordHasher, PasswordHasher, PasswordPolicy
 from pyauthkit.ports import AuthUser, EmailSender, RegistrationBuilder, UserStore
 from pyauthkit.revocation import TokenRevocationService
 from pyauthkit.services.email_links import EmailLinks
@@ -53,7 +53,7 @@ class AuthContainer:
         self.email_sender = email_sender
         self.registration_builder = registration_builder
         self.token_service = token_service or TokenService(config)
-        self.password_hasher = password_hasher or BcryptPasswordHasher()
+        self.password_hasher = password_hasher or Argon2idPasswordHasher()
         self.password_policy = password_policy or PasswordPolicy(min_length=config.min_password_length)
         self.lockout_service = lockout_service or AccountLockoutService(config)
         self.revocation_service = revocation_service or TokenRevocationService()

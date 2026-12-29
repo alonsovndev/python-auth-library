@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 
-from pyauthkit import AuthConfig, AuthContainer, BcryptPasswordHasher, RegistrationData
+from pyauthkit import Argon2idPasswordHasher, AuthConfig, AuthContainer, RegistrationData
 
 _CODE_RE = re.compile(r"code is ([0-9A-Z]+)")
 
@@ -103,7 +103,7 @@ def config() -> AuthConfig:
 
 def make_container(config: AuthConfig) -> AuthContainer:
     store = InMemoryUserStore()
-    hasher = BcryptPasswordHasher()
+    hasher = Argon2idPasswordHasher()
     builder = FakeRegistrationBuilder(store, hasher)
     return AuthContainer(config, store, RecordingEmailSender(), builder, password_hasher=hasher)
 

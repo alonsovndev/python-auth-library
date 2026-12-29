@@ -66,7 +66,7 @@ async def is_verification_rate_limited(codes: CodeStore, config: AuthConfig, use
 
 
 class VerifyEmailService:
-    """Confirms an account's email with its code and optionally sets a password."""
+    """Confirm email ownership and set a password chosen by the verified owner."""
 
     def __init__(
         self,
@@ -88,11 +88,10 @@ class VerifyEmailService:
         email = str(payload.email).lower().strip()
 
         # Validated before the code so a weak password never burns an attempt.
-        if payload.password is not None:
-            self._policy.validate(payload.password)
+        self._policy.validate(payload.password)
 
         user = await self._users.find_by_email(email)
-        if user is None or user.is_email_verified:
+        if user is None or not user.is_active or user.is_email_verified:
             raise InvalidVerificationCodeError
 
         code = await self._codes.find_latest_active(user.id)
@@ -107,8 +106,8 @@ class VerifyEmailService:
             await self._codes.save(code)
             raise InvalidVerificationCodeError
 
-        if payload.password is not None:
-            user.set_password_hash(await self._hasher.hash(payload.password))
+        # Never activate a password established before the email owner proved ownership.
+        user.set_password_hash(await self._hasher.hash(payload.password))
         user.mark_email_verified()
         await self._users.save(user)
 

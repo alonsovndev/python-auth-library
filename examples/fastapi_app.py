@@ -14,9 +14,9 @@ from typing import Annotated, Any
 from fastapi import Depends, FastAPI
 
 from pyauthkit import (
+    Argon2idPasswordHasher,
     AuthConfig,
     AuthContainer,
-    BcryptPasswordHasher,
     RegistrationData,
 )
 from pyauthkit.fastapi import (
@@ -77,7 +77,7 @@ class UserStore:
 class RegistrationBuilder:
     """Host provisioner: hashes the password and creates the account."""
 
-    def __init__(self, store: UserStore, hasher: BcryptPasswordHasher) -> None:
+    def __init__(self, store: UserStore, hasher: Argon2idPasswordHasher) -> None:
         self._store = store
         self._hasher = hasher
 
@@ -96,7 +96,7 @@ class EmailSender:
 
 
 store = UserStore()
-hasher = BcryptPasswordHasher()
+hasher = Argon2idPasswordHasher()
 config = AuthConfig(
     secret_key=os.environ.get("AUTH_SECRET_KEY", "dev-secret-key-0123456789-0123456789-012345"),
     audience="example",

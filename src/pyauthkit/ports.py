@@ -84,7 +84,7 @@ class RegistrationData:
     """
 
     email: str
-    password: str
+    password: str = field(repr=False)
     display_name: str
     attributes: dict[str, Any] = field(default_factory=dict)
 

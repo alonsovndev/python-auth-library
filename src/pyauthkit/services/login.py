@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from pyauthkit.config import MAX_PASSWORD_LENGTH
 from pyauthkit.dtos import LoginRequest, TokenPair
 from pyauthkit.errors import AccountLockedError, EmailNotVerifiedError, InvalidCredentialsError
 from pyauthkit.lockout import AccountLockoutService
@@ -15,9 +16,9 @@ class LoginService:
     """Validates credentials and returns an access/refresh pair.
 
     Failure ordering is deliberate: the account is locked check first, then credentials
-    (recording a failure even for unknown emails so timing cannot enumerate accounts), and
-    the "email not verified" state only after the password matches — so it is never
-    revealed to someone guessing at emails.
+    (performing comparable hash work for unknown/inactive accounts and recording failures),
+    and the "email not verified" state only after the password matches. This reduces timing
+    differences but does not promise identical timings across legacy hash algorithms.
     """
 
     def __init__(
@@ -43,8 +44,14 @@ class LoginService:
                 failed_attempts=int(info.get("failed_attempts", 0)),
             )
 
+        if not payload.password or len(payload.password) > MAX_PASSWORD_LENGTH:
+            await self._lockout.record_failed_attempt(email)
+            raise InvalidCredentialsError
+
         user = await self._users.find_by_email(email)
         if user is None or not user.is_active:
+            # Spend comparable work on the default hasher rather than returning immediately.
+            await self._hasher.hash("dummy-login-work-not-a-credential")
             await self._lockout.record_failed_attempt(email)
             raise InvalidCredentialsError
 

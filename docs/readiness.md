@@ -45,8 +45,8 @@ issuing an approved release or using the library for production identities.
 | --- | --- |
 | JWT purpose and validation | Strict HMAC algorithm, issuer, audience, identity, lifetime and session claims; cover negative cases in tests. Assess key rotation and access-token revocation needs. |
 | Session lifecycle | Review duration, user status, token version, atomic rotation and replay handling. Add durable session-family revocation, concurrent refresh tests and explicit access-token validity semantics. |
-| Passwords | Current bcrypt is a legacy baseline. Add reviewed Argon2id default, bcrypt compatibility and upgrade path, length bounds and password policy tests. |
-| Recovery and verification | Review credential verification, purpose binding, keyed verifiers, atomic consumption, shared attempt/issuance limits, and account-enumeration resistance. |
+| Passwords | Argon2id default, bcrypt verification and a host-controlled conditional migration helper, length bounds and a configurable local blocklist implemented. Benchmark workload, validate the host compare-and-set operation and compromised-password coverage before adoption. |
+| Recovery and verification | Owner-chosen password required at email confirmation. Review purpose binding, keyed verifiers, atomic consumption, shared attempt/issuance limits, and account-enumeration resistance. |
 | Browser and mobile | Validate cookie/CSRF handling, exact origins, HTTPS and secure mobile storage with consuming applications. |
 | Authorization | Verify role guards and deny-by-default routes; exercise host resource and tenant checks before adoption. |
 | Architecture | Enforce inward imports, isolate composition from adapters, avoid domain dependencies on HTTP or ORM frameworks. |
