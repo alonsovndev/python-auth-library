@@ -71,10 +71,18 @@ class TokenRevocationService:
         self._store: RevocationStore = store or InMemoryRevocationStore()
         self._lock = asyncio.Lock()
 
-    async def revoke_token(self, token: str, ttl_minutes: int = DEFAULT_REVOCATION_TTL_MINUTES) -> bool:
-        """Mark a token revoked. Returns True if this call revoked it, False if already revoked."""
+    async def revoke_token(
+        self,
+        token: str,
+        ttl_minutes: int = DEFAULT_REVOCATION_TTL_MINUTES,
+        *,
+        expires_at: datetime | None = None,
+    ) -> bool:
+        """Revoke a token, preferably until its validated expiry rather than a default TTL."""
         async with self._lock:
-            expiry = datetime.now(timezone.utc) + timedelta(minutes=ttl_minutes)
+            expiry = (
+                expires_at if expires_at is not None else datetime.now(timezone.utc) + timedelta(minutes=ttl_minutes)
+            )
             return await self._store.add(hash_token(token), expiry)
 
     async def is_revoked(self, token: str) -> bool:

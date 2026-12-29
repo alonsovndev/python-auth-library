@@ -7,6 +7,9 @@ hashes, and optional FastAPI + SQLAlchemy integrations.
 It is a library, not a service: your application owns its user model and persistence; the
 toolkit supplies the security machinery around them through small port interfaces.
 
+> **Alpha / evaluation only.** This package is not yet approved for production use. See
+> [engineering and security readiness](docs/readiness.md) for the verification and adoption gates.
+
 ## Features
 
 - **Token service** — short-lived access + single-use refresh tokens with audience/issuer
@@ -28,16 +31,21 @@ toolkit supplies the security machinery around them through small port interface
 ## Install
 
 ```bash
-pip install pyauthkit                 # core only (in-memory defaults)
-pip install "pyauthkit[fastapi]"      # + FastAPI routes/guards
-pip install "pyauthkit[sqlalchemy]"   # + Postgres store adapters
+# From a reviewed checkout of this repository, for development/evaluation:
+python -m pip install .                 # core only (in-memory defaults)
+python -m pip install ".[fastapi]"       # + FastAPI routes/guards
+python -m pip install ".[sqlalchemy]"    # + Postgres store adapters
 ```
 
-Requires Python ≥ 3.10.
+Requires Python ≥ 3.10; Python 3.12 is the handbook baseline for development.
+GitHub Release wheels are planned. Do not install the bare package name from PyPI
+until official publication has been separately approved.
 
 ## Quick start (FastAPI)
 
 ```python
+import os
+
 from fastapi import FastAPI
 from pyauthkit import AuthConfig, AuthContainer
 from pyauthkit.fastapi import build_auth_router, install
@@ -47,7 +55,7 @@ from pyauthkit.fastapi import build_auth_router, install
 from myapp.auth import MyUserStore, MyRegistrationBuilder, MyEmailSender
 
 config = AuthConfig(
-    secret_key=os.environ["AUTH_SECRET_KEY"],  # ≥ 32 chars
+    secret_key=os.environ["AUTH_SECRET_KEY"],  # random key; ≥ 32 bytes for HS256
     audience="myapp",
     issuer="myapp",
 )
@@ -140,8 +148,21 @@ the Postgres adapters (`pyauthkit.sqlalchemy`) or Redis for multi-instance deplo
 
 `AuthConfig` is a frozen dataclass — read `src/pyauthkit/config.py` for the full list.
 Key knobs: access/refresh lifetimes, `remember_me` lifetime, lockout thresholds, code TTLs
-and attempt caps, resend windows, and cookie settings. The JWT secret is validated (length
-and known-weak values) unless `validate_secret=False` (tests only).
+and attempt caps, resend windows, and cookie settings. JWT issuance supports HS256, HS384
+or HS512 with a single explicitly configured signing algorithm. Use a random signing secret of at least 32, 48 or 64 bytes respectively;
+`validate_secret=False` is for isolated tests only. Set a unique issuer, audience and key
+for every trust boundary. Secret values are excluded from the config representation
+(but never log configuration objects or serialise them wholesale).
+
+Additional claims must not overlap reserved system claims. Tokens with missing, malformed
+or unexpected purpose/session claims are rejected. Consumers who previously supplied reserved
+claims, alternative algorithms or externally constructed tokens must review compatibility.
+
+Access tokens are stateless: logout, password reset, account deactivation and role changes
+do not immediately invalidate existing access tokens. They may remain usable until expiry
+unless the host performs a current account/version check. The refresh flow checks current
+account status and token version, and revocation records cover the verified token's lifetime.
+Resource ownership and tenant membership checks remain the consuming application's responsibility.
 
 ## Development
 
@@ -150,7 +171,7 @@ pip install -e ".[all,test]" ruff mypy
 ruff check .
 ruff format --check .
 mypy src
-pytest --cov=pyauthkit
+pytest --cov=pyauthkit --cov-report=term-missing --cov-report=xml --cov-fail-under=80
 ```
 
 ## License

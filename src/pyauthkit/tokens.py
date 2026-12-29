@@ -8,12 +8,17 @@ and both carry ``extra_claims`` supplied by the account (e.g. a tenant id).
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
-from typing import Any
+from typing import Any, Literal
 
 import jwt
 
 from pyauthkit.config import AuthConfig
 from pyauthkit.errors import AuthConfigError
+
+_HMAC_KEY_BYTES = {"HS256": 32, "HS384": 48, "HS512": 64}
+RESERVED_CLAIMS = frozenset(
+    {"sub", "email", "role", "type", "iat", "exp", "nbf", "aud", "iss", "jti", "tv", "remember_me"}
+)
 
 # Common weak/default secrets that pass a length check but must be rejected outright.
 WEAK_SECRETS = frozenset(
@@ -35,16 +40,25 @@ class TokenService:
     """Creates and verifies access and refresh tokens for one :class:`AuthConfig`."""
 
     def __init__(self, config: AuthConfig) -> None:
+        if config.algorithm not in _HMAC_KEY_BYTES:
+            raise AuthConfigError("Unsupported JWT algorithm; select HS256, HS384 or HS512.")
+        if not config.audience.strip() or not config.issuer.strip():
+            raise AuthConfigError("JWT issuer and audience must be non-empty.")
+        for lifetime in (
+            config.access_expiration_minutes,
+            config.refresh_expiration_minutes,
+            config.remember_me_expiration_minutes,
+        ):
+            if type(lifetime) is not int or lifetime <= 0:
+                raise AuthConfigError("JWT lifetimes must be positive integers.")
         if config.validate_secret:
-            self._validate_secret_key(config.secret_key)
+            self._validate_secret_key(config.secret_key, _HMAC_KEY_BYTES[config.algorithm])
         self.config = config
 
     @staticmethod
-    def _validate_secret_key(secret_key: str) -> None:
-        if not secret_key or len(secret_key) < 32:
-            raise AuthConfigError(
-                f"JWT secret key must be at least 32 characters (got {len(secret_key)}). Use a random value."
-            )
+    def _validate_secret_key(secret_key: str, minimum_bytes: int) -> None:
+        if len(secret_key.encode("utf-8")) < minimum_bytes:
+            raise AuthConfigError(f"JWT secret key must be at least {minimum_bytes} bytes. Use a random value.")
         if secret_key.lower() in WEAK_SECRETS:
             raise AuthConfigError("JWT secret key is a known weak/default value. Use a random value.")
 
@@ -67,9 +81,7 @@ class TokenService:
             "aud": self.config.audience,
             "iss": self.config.issuer,
         }
-        if extra_claims:
-            payload.update(extra_claims)
-        return jwt.encode(payload, self.config.secret_key, algorithm=self.config.algorithm)
+        return self._encode(payload, extra_claims)
 
     def create_refresh_token(
         self,
@@ -97,48 +109,62 @@ class TokenService:
             "aud": self.config.audience,
             "iss": self.config.issuer,
         }
+        return self._encode(payload, extra_claims)
+
+    def _encode(self, payload: dict[str, Any], extra_claims: dict[str, Any] | None) -> str:
         if extra_claims:
+            if RESERVED_CLAIMS.intersection(extra_claims):
+                raise AuthConfigError("Extra JWT claims must not use reserved claim names.")
             payload.update(extra_claims)
         return jwt.encode(payload, self.config.secret_key, algorithm=self.config.algorithm)
 
     def decode_access_token(self, token: str) -> dict[str, Any]:
-        """Decode and validate an access token.
-
-        Raises:
-            jwt.ExpiredSignatureError: token expired.
-            jwt.InvalidTokenError: signature/audience/issuer wrong, or it is a refresh token.
-        """
-        payload = self._decode(token)
-        if payload.get("type") == "refresh":
-            raise jwt.InvalidTokenError("Refresh token cannot be used as an access token")
-        return payload
+        """Decode a signed, unexpired token with the access purpose."""
+        return self._decode(token, "access")
 
     def decode_refresh_token(self, token: str) -> dict[str, Any]:
-        """Decode and validate a refresh token.
+        """Decode a signed, unexpired token with the refresh purpose and session claims."""
+        return self._decode(token, "refresh")
 
-        Raises:
-            jwt.ExpiredSignatureError: token expired.
-            jwt.InvalidTokenError: invalid, or not a refresh token.
-        """
-        payload = self._decode(token)
-        if payload.get("type") != "refresh":
-            raise jwt.InvalidTokenError("Token is not a refresh token")
-        return payload
+    def _decode(self, token: str, purpose: Literal["access", "refresh"]) -> dict[str, Any]:
+        required = ["exp", "iat", "sub", "aud", "iss", "email", "role", "type"]
+        if purpose == "refresh":
+            required.extend(["jti", "tv", "remember_me"])
 
-    def _decode(self, token: str) -> dict[str, Any]:
-        payload: dict[str, Any] = jwt.decode(
-            token,
-            self.config.secret_key,
-            algorithms=[self.config.algorithm],
-            audience=self.config.audience,
-            issuer=self.config.issuer,
-            options={
-                "require": ["exp", "iat", "sub", "aud", "iss"],
-                "verify_exp": True,
-                "verify_aud": True,
-                "verify_iss": True,
-            },
-        )
+        try:
+            payload: dict[str, Any] = jwt.decode(
+                token,
+                self.config.secret_key,
+                algorithms=[self.config.algorithm],
+                audience=self.config.audience,
+                issuer=self.config.issuer,
+                options={"require": required},
+            )
+        except (TypeError, ValueError, OverflowError) as exc:
+            raise jwt.InvalidTokenError("Invalid token claims") from exc
+
+        if payload["type"] != purpose:
+            raise jwt.InvalidTokenError("Invalid token purpose")
+        for name in ("sub", "email", "role"):
+            if not isinstance(payload[name], str) or not payload[name].strip():
+                raise jwt.InvalidTokenError("Invalid identity claims")
+        if type(payload["exp"]) is not int or type(payload["iat"]) is not int or payload["exp"] <= payload["iat"]:
+            raise jwt.InvalidTokenError("Invalid token timestamps")
+        try:
+            datetime.fromtimestamp(payload["exp"], tz=timezone.utc)
+        except (OverflowError, OSError, ValueError) as exc:
+            raise jwt.InvalidTokenError("Invalid token expiry") from exc
+        if purpose == "refresh":
+            if not isinstance(payload["jti"], str) or not payload["jti"].strip():
+                raise jwt.InvalidTokenError("Invalid session identifier")
+            if type(payload["tv"]) is not int or payload["tv"] < 0 or type(payload["remember_me"]) is not bool:
+                raise jwt.InvalidTokenError("Invalid session claims")
+
+        # Revocation uses a digest of the compact JWT. Accept only the canonical signature
+        # encoding so each verified token has exactly one string representation.
+        signature = token.rsplit(".", 1)[1]
+        if jwt.utils.base64url_encode(jwt.utils.base64url_decode(signature)).decode("ascii") != signature:
+            raise jwt.InvalidTokenError("Invalid token encoding")
         return payload
 
     def get_token_expiry(self, token: str) -> datetime:
@@ -156,4 +182,4 @@ def _new_jti() -> str:
     return str(uuid4())
 
 
-__all__ = ["WEAK_SECRETS", "TokenService"]
+__all__ = ["RESERVED_CLAIMS", "WEAK_SECRETS", "TokenService"]

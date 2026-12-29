@@ -39,6 +39,7 @@ class Client:
     def login(self, email: str = "user@example.com") -> dict[str, Any]:
         response = self.http.post("/auth/login", json={"email": email, "password": PASSWORD})
         assert response.status_code == 200, response.text
+        assert response.headers["Cache-Control"] == "no-store"
         return response.json()
 
 
@@ -135,6 +136,7 @@ def test_refresh_endpoint_rotates(config: AuthConfig) -> None:
     response = client.http.post("/auth/refresh", json={"refreshToken": refresh_token})
     assert response.status_code == 200
     assert response.json()["refreshToken"] != refresh_token
+    assert response.headers["Cache-Control"] == "no-store"
 
     replay = client.http.post("/auth/refresh", json={"refreshToken": refresh_token})
     assert replay.status_code == 401

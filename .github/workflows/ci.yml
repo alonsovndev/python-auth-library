@@ -33,4 +33,4 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
       - run: pip install -e ".[all,test]"
-      - run: pytest --cov=pyauthkit --cov-report=term-missing
+      - run: pytest --cov=pyauthkit --cov-report=term-missing --cov-report=xml --cov-fail-under=80

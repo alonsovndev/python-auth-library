@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+from datetime import datetime, timezone
+
+import jwt
+
 from pyauthkit.dtos import LogoutResponse
 from pyauthkit.revocation import TokenRevocationService
 from pyauthkit.tokens import TokenService
@@ -20,10 +24,11 @@ class LogoutService:
 
     async def execute(self, refresh_token: str) -> LogoutResponse:
         try:
-            self._tokens.decode_refresh_token(refresh_token)
-        except Exception:
+            payload = self._tokens.decode_refresh_token(refresh_token)
+        except jwt.PyJWTError:
             return LogoutResponse()
-        await self._revocation.revoke_token(refresh_token)
+        expires_at = datetime.fromtimestamp(payload["exp"], tz=timezone.utc)
+        await self._revocation.revoke_token(refresh_token, expires_at=expires_at)
         return LogoutResponse()
 
 

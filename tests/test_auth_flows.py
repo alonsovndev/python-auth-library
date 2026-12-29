@@ -193,3 +193,80 @@ async def test_register_with_verified_email_is_generic(container: AuthContainer,
     assert response.verification_required is True
     # Owner is notified instead; the response is a masked, account-agnostic shape.
     assert "user@example.com" not in response.email
+
+
+@pytest.mark.asyncio
+async def test_refresh_rejects_unverified_account(container: AuthContainer, flows: Flows) -> None:
+    await register_and_verify(container, flows)
+    tokens = await flows.login.execute(LoginRequest(email="user@example.com", password=PASSWORD))
+    user = await container.users.find_by_email("user@example.com")
+    assert user is not None
+    user.is_email_verified = False
+
+    from pyauthkit.errors import UnauthorizedError
+
+    with pytest.raises(UnauthorizedError):
+        await flows.refresh.execute(tokens.refresh_token)
+
+
+@pytest.mark.asyncio
+async def test_refresh_and_logout_preserve_original_token_expiry(container: AuthContainer) -> None:
+    from dataclasses import replace
+    from datetime import datetime
+
+    from pyauthkit import InMemoryRevocationStore, TokenRevocationService, TokenService
+
+    class RecordingStore(InMemoryRevocationStore):
+        expires_at: datetime | None = None
+
+        async def add(self, token_hash: str, expires_at: datetime) -> bool:
+            self.expires_at = expires_at
+            return await super().add(token_hash, expires_at)
+
+    tokens = TokenService(replace(container.config, remember_me_expiration_minutes=43200))
+    store = RecordingStore()
+    revocation = TokenRevocationService(store)
+    container.token_service = tokens
+    container.revocation_service = revocation
+    flows = build_flows(container)
+    await register_and_verify(container, flows)
+    pair = await flows.login.execute(LoginRequest(email="user@example.com", password=PASSWORD, remember_me=True))
+
+    rotated = await flows.refresh.execute(pair.refresh_token)
+    assert store.expires_at == tokens.get_token_expiry(pair.refresh_token)
+    await flows.logout.execute(rotated.refresh_token)
+    assert store.expires_at == tokens.get_token_expiry(rotated.refresh_token)
+
+
+@pytest.mark.asyncio
+async def test_refresh_concurrent_requests_only_one_succeeds(container: AuthContainer, flows: Flows) -> None:
+    import asyncio
+
+    from pyauthkit.dtos import TokenPair
+
+    await register_and_verify(container, flows)
+    tokens = await flows.login.execute(LoginRequest(email="user@example.com", password=PASSWORD))
+    results = await asyncio.gather(
+        flows.refresh.execute(tokens.refresh_token),
+        flows.refresh.execute(tokens.refresh_token),
+        return_exceptions=True,
+    )
+    assert sum(isinstance(result, TokenPair) for result in results) == 1
+    assert sum(isinstance(result, jwt.InvalidTokenError) for result in results) == 1
+
+
+@pytest.mark.asyncio
+async def test_refresh_rejects_revoked_session_version(container: AuthContainer, flows: Flows) -> None:
+    from pyauthkit.services.revoke_all import RevokeAllSessionsService
+
+    await register_and_verify(container, flows)
+    tokens = await flows.login.execute(LoginRequest(email="user@example.com", password=PASSWORD))
+    assert tokens.user is not None
+    await RevokeAllSessionsService(container.users).execute(tokens.user.id)
+    with pytest.raises(jwt.InvalidTokenError):
+        await flows.refresh.execute(tokens.refresh_token)
+
+
+@pytest.mark.asyncio
+async def test_logout_with_invalid_token_is_idempotent(flows: Flows) -> None:
+    assert (await flows.logout.execute("not-a-token")).message == "Logged out successfully."

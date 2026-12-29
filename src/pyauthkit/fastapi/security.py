@@ -15,11 +15,10 @@ from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from pyauthkit.container import AuthContainer
+from pyauthkit.tokens import RESERVED_CLAIMS
 
 # auto_error=False so a missing header is answered with our own 401 (not HTTPBearer's 403).
 bearer_scheme = HTTPBearer(auto_error=False)
-
-_RESERVED_CLAIMS = {"sub", "email", "role", "iat", "exp", "aud", "iss", "type", "jti"}
 
 
 def get_container(request: Request) -> AuthContainer:
@@ -87,7 +86,7 @@ async def get_request_context(
             user_id=str(current_user["sub"]),
             email=str(current_user["email"]),
             role=str(current_user["role"]),
-            claims={k: v for k, v in current_user.items() if k not in _RESERVED_CLAIMS},
+            claims={k: v for k, v in current_user.items() if k not in RESERVED_CLAIMS},
         )
     except KeyError as exc:
         raise HTTPException(
