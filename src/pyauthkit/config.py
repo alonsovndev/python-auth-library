@@ -21,12 +21,12 @@ class AuthConfig:
     """Everything the toolkit needs to issue, verify and expire credentials.
 
     Args:
-        secret_key: HMAC signing key for JWTs. Enforced to be >= 32 chars and not a known
-            weak value unless ``validate_secret`` is False (useful in tests).
+        secret_key: HMAC signing key for JWTs. Enforced to meet the algorithm-specific byte
+            length and not be a known weak value unless ``validate_secret`` is False (useful in tests).
         audience: Expected ``aud`` claim. Set it to your service name so a token minted
             for another service is rejected.
         issuer: Expected ``iss`` claim.
-        algorithm: JWT signing algorithm (HS256 by default).
+        algorithm: HMAC signing algorithm (HS256, HS384 or HS512; HS256 by default).
         validate_secret: Disable only for tests.
         access_expiration_minutes: Access-token lifetime.
         refresh_expiration_minutes: Standard refresh-token lifetime (sliding window).
@@ -51,7 +51,7 @@ class AuthConfig:
         frontend_base_url: Base URL used to build links in emails.
     """
 
-    secret_key: str
+    secret_key: str = field(repr=False)
     audience: str = "pyauthkit"
     issuer: str = "pyauthkit"
     algorithm: str = "HS256"

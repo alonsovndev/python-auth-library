@@ -125,6 +125,7 @@ def build_auth_router(
     async def login(request: Request, payload: LoginRequest, response: Response) -> TokenPair | BrowserTokenPair:
         browser = is_browser_session(request, container)
         tokens = await login_service.execute(payload)
+        response.headers["Cache-Control"] = "no-store"
         if browser:
             if tokens.user is None:
                 raise HTTPException(status_code=500, detail="Session identity is unavailable")
@@ -160,6 +161,7 @@ def build_auth_router(
                     headers={"set-cookie": cookie} if cookie else None,
                 )
             raise exc
+        response.headers["Cache-Control"] = "no-store"
         if browser:
             if tokens.user is None:
                 raise HTTPException(status_code=500, detail="Session identity is unavailable")

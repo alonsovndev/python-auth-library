@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from datetime import datetime, timezone
+
 import jwt
 
 from pyauthkit.dtos import TokenPair
@@ -28,20 +30,18 @@ class RefreshTokenService:
     async def execute(self, refresh_token: str) -> TokenPair:
         payload = self._tokens.decode_refresh_token(refresh_token)
         user_id = str(payload["sub"])
-        email = str(payload["email"])
-        remember_me = bool(payload.get("remember_me", False))
+        remember_me = payload["remember_me"]
+        expires_at = datetime.fromtimestamp(payload["exp"], tz=timezone.utc)
 
-        if await self._revocation.is_revoked(refresh_token):
-            raise jwt.InvalidTokenError("Refresh token has already been used")
-        if not await self._revocation.revoke_token(refresh_token):
+        if not await self._revocation.revoke_token(refresh_token, expires_at=expires_at):
             raise jwt.InvalidTokenError("Refresh token has already been used")
 
-        user = await self._users.find_by_email(email)
-        if user is None or not user.is_active:
-            raise UnauthorizedError("User not found")
-        if user.id != user_id:
+        user = await self._users.find_by_id(user_id)
+        if user is None or not user.is_active or not user.is_email_verified:
+            raise UnauthorizedError("Account unavailable")
+        if user.id != user_id or payload["email"] != user.email:
             raise jwt.InvalidTokenError("Invalid user credentials in token")
-        if int(payload.get("tv", 0)) != user.token_version:
+        if payload["tv"] != user.token_version:
             raise jwt.InvalidTokenError("Session has been revoked")
 
         return issue_token_pair(self._tokens, user, remember_me=remember_me)
