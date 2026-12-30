@@ -104,7 +104,6 @@ def build_auth_router(
         container.verification_codes,
         container.email_sender,
         container.email_links,
-        container.password_hasher,
         container.password_policy,
         container.registration_builder,
         container.config,
@@ -122,7 +121,6 @@ def build_auth_router(
         container.verification_codes,
         container.email_sender,
         container.email_links,
-        container.password_hasher,
         container.config,
     )
     refresh_service = RefreshTokenService(container.users, container.token_service, container.revocation_service)
@@ -132,7 +130,6 @@ def build_auth_router(
         container.reset_codes,
         container.email_sender,
         container.email_links,
-        container.password_hasher,
         container.config,
     )
     resend_reset_service = ResendResetCodeService(
@@ -140,7 +137,6 @@ def build_auth_router(
         container.reset_codes,
         container.email_sender,
         container.email_links,
-        container.password_hasher,
         container.config,
     )
     confirm_reset_service = ConfirmPasswordResetService(

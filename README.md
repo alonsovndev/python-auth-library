@@ -1,8 +1,8 @@
 # pyauthkit
 
 A framework-agnostic authentication toolkit for Python backends: JWT access/refresh
-rotation, Argon2id password hashing with legacy bcrypt verification, progressive account lockout, one-time codes backed by
-hashes, and optional FastAPI + SQLAlchemy integrations.
+rotation, Argon2id password hashing with legacy bcrypt verification, progressive account
+lockout, keyed one-time recovery codes, and optional FastAPI + SQLAlchemy integrations.
 
 It is a library, not a service: your application owns its user model and persistence; the
 toolkit supplies the security machinery around them through small port interfaces.
@@ -20,10 +20,11 @@ toolkit supplies the security machinery around them through small port interface
 - **Progressive lockout** — configurable failure threshold with escalating durations
   (15 / 30 / 60 / 120 min) behind a pluggable store.
 - **Revocation** — refresh-token rotation with hash-at-rest replay protection.
-- **One-time codes** — email-verification and password-reset codes with TTLs, wrong-attempt
-  caps, and resend rate limiting; only hashes are stored.
-- **Account-enumeration protection** — login, registration and reset endpoints answer with
-  generic messages for every edge case so they cannot be used to probe for accounts.
+- **One-time codes** — purpose-bound keyed verifiers, atomic consumption and per-account
+  issuance/attempt limits; no plaintext codes at rest or credentials in email links.
+- **Account-enumeration resistance** — generic registration and recovery responses for
+  unknown, ineligible and rate-limited accounts. Deployment timing and abuse controls
+  still require review.
 - **FastAPI extra** — `install()`, `build_auth_router()` (9 endpoints), `get_current_user`,
   `get_request_context`, `require_roles`, and browser cookie sessions with origin checks.
 - **SQLAlchemy extra** — Postgres adapters for codes, lockout state and revocation.
@@ -56,6 +57,7 @@ from myapp.auth import MyUserStore, MyRegistrationBuilder, MyEmailSender
 
 config = AuthConfig(
     secret_key=os.environ["AUTH_SECRET_KEY"],  # random key; ≥ 32 bytes for HS256
+    recovery_secret_key=os.environ["AUTH_RECOVERY_SECRET_KEY"],  # separate random ≥ 32-byte key
     audience="myapp",
     issuer="myapp",
 )
@@ -143,8 +145,9 @@ tokens = await LoginService(
 | `RegistrationBuilder` | Provisions a new unverified account (hash the password, add your defaults); returns `None` to signal an email race. |
 | `EmailSender` | Delivers the verification/reset emails. |
 
-Built-in in-memory implementations exist for code stores, lockout and revocation; swap in
-the Postgres adapters (`pyauthkit.sqlalchemy`) or Redis for multi-instance deployments.
+Built-in in-memory implementations exist for code stores, lockout and revocation.
+For multi-instance deployment, use durable shared stores with atomic operations; the
+Postgres code-store adapter is tested via the dedicated CI database service.
 
 ## Password policy and legacy migration
 
@@ -185,6 +188,53 @@ See [OWASP Password Storage](https://cheatsheetseries.owasp.org/cheatsheets/Pass
 and [NIST SP 800-63B-4](https://pages.nist.gov/800-63-4/sp800-63b.html) for the design background.
 These defaults are not a claim of standards certification.
 
+## Recovery and verification codes
+
+Verification and password-reset codes are independently purpose-bound HMAC-SHA256
+verifiers, bound to the code ID, user ID, email and token version. Use a separate random
+`recovery_secret_key` of at least 32 bytes kept out of source and logs. If omitted, a
+domain-separated signing-key derivation is used. Rotating the recovery key, changing the
+bound email or changing the token version prevents reuse of pending credentials; request
+new codes after key or account changes.
+
+Keep separate stores for the two purposes. The store contract has atomic `issue()`,
+`attempt()` and `invalidate_active()` operations: the issuance window is checked before
+a previous code is superseded; verification counts failed guesses and consumes the
+correct code in one atomic transition. The PostgreSQL adapter serializes per-account
+issuance with transaction-scoped advisory locks and uses row locks for attempts.
+The in-memory adapter is for isolated development/testing only.
+
+```python
+from pyauthkit.sqlalchemy import SqlCodeStore
+from pyauthkit.sqlalchemy.models import PasswordResetCodeModel, VerificationCodeModel
+
+verification_codes = SqlCodeStore(session_factory, VerificationCodeModel)
+reset_codes = SqlCodeStore(session_factory, PasswordResetCodeModel)
+# Pass both to AuthContainer.
+```
+
+Registration and resend share the verification issuance limit; password reset and
+resend share the reset limit. Ineligible, unknown and capped addresses receive the same
+public response. Wrong, expired, exhausted or consumed codes receive the same public
+failure. The email contains the code and a credential-free frontend link; enter the
+code manually. The code is consumed before attempting the host account update. If the
+update fails, request a new code rather than replaying the consumed one.
+
+Host applications must still use shared request/admission rate limits and a queued
+delivery adapter where possible; equal responses alone do not guarantee uniform timing.
+Persist account changes conditionally/atomically on the current account state, including
+session version, to avoid conflicting writes. The store transition and host account
+write are not one database transaction. Schedule retention/cleanup of expired code
+records only after the applicable issuance window has passed. Resource-level
+authorization and full session-family revocation remain separate concerns.
+
+**Alpha migration:** outstanding legacy password-hashed codes are invalid after the
+upgrade. Have users request fresh codes. Custom stores must implement the new atomic
+contract rather than read/modify/save. Issuance-only service constructors no longer
+accept a password hasher. Custom email link builders must become credential-free
+(no email/code arguments); remove deep-link prefill of recovery codes in frontends.
+Existing database columns remain compatible.
+
 ## Configuration
 
 `AuthConfig` is a frozen dataclass — read `src/pyauthkit/config.py` for the full list.
@@ -214,6 +264,11 @@ ruff format --check .
 mypy src
 pytest --cov=pyauthkit --cov-report=term-missing --cov-report=xml --cov-fail-under=80
 ```
+
+Integration tests use a disposable PostgreSQL database named `pyauthkit_test`.
+Set `TEST_DATABASE_URL` to its `postgresql+asyncpg://...` URL and run
+`pytest -m integration`; without that variable the integration tests are explicitly
+skipped. GitHub CI configures the official PostgreSQL 16 service for these checks.
 
 ## License
 

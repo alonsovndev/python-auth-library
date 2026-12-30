@@ -114,7 +114,7 @@ class RegistrationBuilder(Protocol):
     """
 
     async def create_user(self, data: RegistrationData, *, replacing: AuthUser | None) -> AuthUser | None:
-        """Create the account, replacing ``replacing`` when an unverified duplicate exists."""
+        """Create the account. The built-in registration flow passes ``replacing=None``; existing accounts are not reprovisioned."""
         ...
 
 

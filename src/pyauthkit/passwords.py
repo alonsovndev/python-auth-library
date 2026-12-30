@@ -30,7 +30,7 @@ _COMMON_PASSWORDS = frozenset(
 
 @runtime_checkable
 class PasswordHasher(Protocol):
-    """Hashing strategy used for passwords and legacy one-time codes."""
+    """Hashing strategy used for passwords."""
 
     async def hash(self, plain: str) -> str:
         """Hash a plain-text secret."""

@@ -51,6 +51,7 @@ class AuthConfig:
         trusted_origins: Origins allowed to open a cookie session.
         allow_localhost_origins: Additionally allow ``http://localhost:<port>`` / ``127.0.0.1``.
         frontend_base_url: Base URL used to build links in emails.
+        recovery_secret_key: Independent HMAC key for recovery codes; defaults to a domain-separated signing key.
     """
 
     secret_key: str = field(repr=False)
@@ -87,6 +88,7 @@ class AuthConfig:
     trusted_origins: tuple[str, ...] = field(default_factory=tuple)
     allow_localhost_origins: bool = False
     frontend_base_url: str = ""
+    recovery_secret_key: str | None = field(default=None, repr=False)
 
 
 __all__ = [

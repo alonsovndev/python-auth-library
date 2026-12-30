@@ -1,32 +1,27 @@
-"""Links embedded in verification and reset emails."""
+"""Credential-free links to host authentication pages."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass
-from urllib.parse import urlencode
 
 
 @dataclass(frozen=True)
 class EmailLinks:
-    """Builds the front-end URLs the emails point at.
+    """Build frontend links without email addresses, codes or credentials in URLs.
 
-    Paths are conventional (``/verify-email``, ``/login``, ``/reset-password``); override by
-    subclassing if a host uses different routes.
+    Override for host-specific routes, keeping the same credential-free contract.
     """
 
     base_url: str
 
-    def verify_email(self, email: str, code: str, set_password: bool = False) -> str:
-        params = {"email": email, "code": code}
-        if set_password:
-            params["setPassword"] = "1"
-        return f"{self._base()}/verify-email?{urlencode(params)}"
+    def verify_email(self) -> str:
+        return f"{self._base()}/verify-email"
 
     def sign_in(self) -> str:
         return f"{self._base()}/login"
 
-    def reset_password(self, email: str, code: str) -> str:
-        return f"{self._base()}/reset-password?{urlencode({'email': email, 'code': code})}"
+    def reset_password(self) -> str:
+        return f"{self._base()}/reset-password"
 
     def _base(self) -> str:
         return self.base_url.rstrip("/")

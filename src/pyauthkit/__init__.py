@@ -7,7 +7,14 @@ the optional ``[fastapi]`` extra; Postgres adapters in the optional ``[sqlalchem
 
 from importlib.metadata import PackageNotFoundError, version
 
-from pyauthkit.codes import CodeStore, InMemoryCodeStore, OneTimeCode, generate_one_time_code
+from pyauthkit.codes import (
+    CodeAttempt,
+    CodeStore,
+    InMemoryCodeStore,
+    OneTimeCode,
+    OneTimeCodeService,
+    generate_one_time_code,
+)
 from pyauthkit.config import AuthConfig
 from pyauthkit.container import AuthContainer, EmailVerifiedHook
 from pyauthkit.dtos import (
@@ -75,6 +82,7 @@ __all__ = [
     "AuthenticationError",
     "BcryptPasswordHasher",
     "BrowserTokenPair",
+    "CodeAttempt",
     "CodeStore",
     "ConfirmPasswordResetService",
     "EmailLinks",
@@ -96,6 +104,7 @@ __all__ = [
     "LogoutService",
     "MessageResponse",
     "OneTimeCode",
+    "OneTimeCodeService",
     "PasswordHasher",
     "PasswordPolicy",
     "PasswordPolicyError",

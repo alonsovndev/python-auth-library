@@ -46,11 +46,11 @@ issuing an approved release or using the library for production identities.
 | JWT purpose and validation | Strict HMAC algorithm, issuer, audience, identity, lifetime and session claims; cover negative cases in tests. Assess key rotation and access-token revocation needs. |
 | Session lifecycle | Review duration, user status, token version, atomic rotation and replay handling. Add durable session-family revocation, concurrent refresh tests and explicit access-token validity semantics. |
 | Passwords | Argon2id default, bcrypt verification and a host-controlled conditional migration helper, length bounds and a configurable local blocklist implemented. Benchmark workload, validate the host compare-and-set operation and compromised-password coverage before adoption. |
-| Recovery and verification | Owner-chosen password required at email confirmation. Review purpose binding, keyed verifiers, atomic consumption, shared attempt/issuance limits, and account-enumeration resistance. |
+| Recovery and verification | Owner-chosen password, purpose/account-bound HMAC verifiers, atomic code consumption and per-account issuance/attempt limits implemented. PostgreSQL concurrency tests are configured for CI. Review host conditional account writes, retention, queued delivery/timing and shared request admission controls before adoption. |
 | Browser and mobile | Validate cookie/CSRF handling, exact origins, HTTPS and secure mobile storage with consuming applications. |
 | Authorization | Verify role guards and deny-by-default routes; exercise host resource and tenant checks before adoption. |
 | Architecture | Enforce inward imports, isolate composition from adapters, avoid domain dependencies on HTTP or ORM frameworks. |
-| Tests | CI enforces at least 80% overall line coverage; target 90% for auth/security paths, include real PostgreSQL integration and adversarial/concurrent workflow tests. |
+| Tests | CI enforces at least 80% overall line coverage; target 90% for auth/security paths, include real PostgreSQL integration and adversarial/concurrent workflow tests; dedicated database service covers code-store races in CI. |
 | Packaging | Review dependency and artifact integrity; validate versioned wheels before public distribution. Switch to explicit GitHub Release distribution before creating release tags; no PyPI publication until separately approved. |
 | Security review | Record threat model, residual risks, private vulnerability reporting contact, and completed checks. Independent review is required before high-risk adoption. |
 

@@ -9,8 +9,9 @@ from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
 
-from pyauthkit.codes import CodeStore, InMemoryCodeStore
+from pyauthkit.codes import CodeStore, InMemoryCodeStore, validate_code_config
 from pyauthkit.config import AuthConfig
+from pyauthkit.errors import AuthConfigError
 from pyauthkit.lockout import AccountLockoutService
 from pyauthkit.passwords import Argon2idPasswordHasher, PasswordHasher, PasswordPolicy
 from pyauthkit.ports import AuthUser, EmailSender, RegistrationBuilder, UserStore
@@ -48,6 +49,7 @@ class AuthContainer:
         email_links: EmailLinks | None = None,
         on_email_verified: EmailVerifiedHook | None = None,
     ) -> None:
+        validate_code_config(config)
         self.config = config
         self.users = users
         self.email_sender = email_sender
@@ -59,6 +61,8 @@ class AuthContainer:
         self.revocation_service = revocation_service or TokenRevocationService()
         self.verification_codes = verification_codes or InMemoryCodeStore()
         self.reset_codes = reset_codes or InMemoryCodeStore()
+        if self.verification_codes is self.reset_codes:
+            raise AuthConfigError("Use separate verification and password reset stores")
         self.email_links = email_links or EmailLinks(config.frontend_base_url)
         self.on_email_verified = on_email_verified
 
