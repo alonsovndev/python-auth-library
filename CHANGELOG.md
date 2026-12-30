@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Use keyed, purpose/account-bound recovery verifiers instead of password hashing for
+  verification and reset codes. Allow a dedicated recovery secret and invalidate old codes.
+- Enforce atomic issuance windows, attempt counters and single-use consumption in
+  memory and PostgreSQL; add concurrent PostgreSQL integration tests to CI.
+- Share registration/resend and reset/resend limits, use generic recovery responses
+  and avoid credentials in email links.
+- Breaking: custom code stores implement atomic transitions, issuance constructors
+  no longer take a password hasher, and email link builders no longer take credentials.
+
 - Use Argon2id for new passwords by default, support legacy bcrypt verification with
   an explicit byte limit, and expose a host-controlled hash upgrade helper.
 - Adopt a length-first 15–256-character policy with an injectable local blocklist;

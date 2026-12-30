@@ -50,7 +50,6 @@ def build_flows(container: AuthContainer) -> Flows:
             container.verification_codes,
             container.email_sender,
             container.email_links,
-            container.password_hasher,
             container.password_policy,
             container.registration_builder,
             container.config,
@@ -68,7 +67,6 @@ def build_flows(container: AuthContainer) -> Flows:
             container.verification_codes,
             container.email_sender,
             container.email_links,
-            container.password_hasher,
             container.config,
         ),
         login=LoginService(
@@ -81,7 +79,6 @@ def build_flows(container: AuthContainer) -> Flows:
             container.reset_codes,
             container.email_sender,
             container.email_links,
-            container.password_hasher,
             container.config,
         ),
         resend_reset=ResendResetCodeService(
@@ -89,7 +86,6 @@ def build_flows(container: AuthContainer) -> Flows:
             container.reset_codes,
             container.email_sender,
             container.email_links,
-            container.password_hasher,
             container.config,
         ),
         confirm_reset=ConfirmPasswordResetService(
@@ -191,7 +187,7 @@ async def test_register_with_verified_email_is_generic(container: AuthContainer,
         RegisterRequest(email="user@example.com", password=PASSWORD, display_name="User")
     )
     assert response.verification_required is True
-    # Owner is notified instead; the response is a masked, account-agnostic shape.
+    # The response is a masked, account-agnostic shape.
     assert "user@example.com" not in response.email
 
 
@@ -326,3 +322,102 @@ async def test_overlong_login_does_not_hash(container: AuthContainer, flows: Flo
     with pytest.raises(InvalidCredentialsError):
         await flows.login.execute(LoginRequest(email="unknown@example.com", password="a" * (MAX_PASSWORD_LENGTH + 1)))
     hash_spy.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_reset_code_consumed_once_and_refresh_sessions_revoked(container: AuthContainer, flows: Flows) -> None:
+    import asyncio
+
+    from pyauthkit import InvalidResetCodeError, MessageResponse
+
+    await register_and_verify(container, flows)
+    email = "user@example.com"
+    tokens = await flows.login.execute(LoginRequest(email=email, password=PASSWORD))
+    await flows.request_reset.execute(ResendRequest(email=email))
+    request = ResetPasswordRequest(
+        email=email, code=container.email_sender.last_code(), new_password="replacement passphrase"
+    )
+    results = await asyncio.gather(*(flows.confirm_reset.execute(request) for _ in range(5)), return_exceptions=True)
+    assert sum(isinstance(result, MessageResponse) for result in results) == 1
+    assert sum(isinstance(result, InvalidResetCodeError) for result in results) == 4
+    with pytest.raises(jwt.InvalidTokenError):
+        await flows.refresh.execute(tokens.refresh_token)
+
+
+@pytest.mark.asyncio
+async def test_password_reset_request_and_resend_share_generic_limit(container: AuthContainer, flows: Flows) -> None:
+    await register_and_verify(container, flows)
+    email = "user@example.com"
+    expected = await flows.request_reset.execute(ResendRequest(email="unregistered@example.com"))
+    count = len(container.email_sender.sent)
+    for _ in range(container.config.max_reset_codes_per_window + 2):
+        assert await flows.request_reset.execute(ResendRequest(email=email)) == expected
+        assert await flows.resend_reset.execute(ResendRequest(email=email)) == expected
+    assert len(container.email_sender.sent) - count == container.config.max_reset_codes_per_window
+
+    user = await container.users.find_by_email(email)
+    assert user is not None
+    user.is_active = False
+    assert await flows.resend_reset.execute(ResendRequest(email=email)) == expected
+
+
+@pytest.mark.asyncio
+async def test_registration_and_verification_resend_share_limit(container: AuthContainer, flows: Flows) -> None:
+    email = "user@example.com"
+    payload = RegisterRequest(email=email, password=PASSWORD, display_name="User")
+    expected = await flows.resend.execute(ResendRequest(email="unregistered@example.com"))
+    for _ in range(container.config.max_verification_codes_per_window + 2):
+        await flows.register.execute(payload)
+        assert await flows.resend.execute(ResendRequest(email=email)) == expected
+    assert len(container.email_sender.sent) == container.config.max_verification_codes_per_window
+    code = container.email_sender.last_code()
+    await flows.verify.execute(VerifyEmailRequest(email=email, code=code, password=PASSWORD))
+    await flows.register.execute(payload)
+    assert len(container.email_sender.sent) == container.config.max_verification_codes_per_window
+
+
+@pytest.mark.asyncio
+async def test_reset_failure_does_not_make_consumed_code_reusable(container: AuthContainer, flows: Flows) -> None:
+    from unittest.mock import AsyncMock
+
+    from pyauthkit import InvalidResetCodeError
+
+    await register_and_verify(container, flows)
+    email = "user@example.com"
+    await flows.request_reset.execute(ResendRequest(email=email))
+    request = ResetPasswordRequest(
+        email=email, code=container.email_sender.last_code(), new_password="new passphrase here"
+    )
+    container.users.save = AsyncMock(side_effect=RuntimeError("test persistence failure"))
+    with pytest.raises(RuntimeError):
+        await flows.confirm_reset.execute(request)
+    with pytest.raises(InvalidResetCodeError):
+        await flows.confirm_reset.execute(request)
+
+
+@pytest.mark.asyncio
+async def test_recovery_email_links_do_not_contain_credentials(container: AuthContainer, flows: Flows) -> None:
+    await register_and_verify(container, flows)
+    await flows.request_reset.execute(ResendRequest(email="user@example.com"))
+    for _, _, body in container.email_sender.sent:
+        link = next(line for line in body.splitlines() if line.startswith("Enter it on: "))
+        assert "?" not in link and "user@example.com" not in link
+
+
+@pytest.mark.asyncio
+async def test_email_verification_concurrent_requests_only_one_hook(container: AuthContainer) -> None:
+    import asyncio
+    from unittest.mock import AsyncMock
+
+    from pyauthkit import InvalidVerificationCodeError, VerifyEmailResponse
+
+    hook = AsyncMock()
+    container.on_email_verified = hook
+    flows = build_flows(container)
+    email = "owner@example.com"
+    await flows.register.execute(RegisterRequest(email=email, password=PASSWORD, display_name="User"))
+    request = VerifyEmailRequest(email=email, code=container.email_sender.last_code(), password=PASSWORD)
+    results = await asyncio.gather(*(flows.verify.execute(request) for _ in range(5)), return_exceptions=True)
+    assert sum(isinstance(result, VerifyEmailResponse) for result in results) == 1
+    assert sum(isinstance(result, InvalidVerificationCodeError) for result in results) == 4
+    hook.assert_awaited_once()

@@ -55,7 +55,7 @@ class VerifyEmailRequest(BaseModel):
     model_config = _CAMEL
 
     email: EmailStr
-    code: str = Field(min_length=6, max_length=16)
+    code: str = Field(min_length=6, max_length=16, repr=False)
     password: str = Field(repr=False)
 
 
@@ -73,7 +73,7 @@ class ResetPasswordRequest(BaseModel):
     model_config = _CAMEL
 
     email: EmailStr
-    code: str
+    code: str = Field(min_length=6, max_length=16, repr=False)
     new_password: str = Field(repr=False)
 
 

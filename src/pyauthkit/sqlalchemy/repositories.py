@@ -6,16 +6,18 @@ own short transaction per call — safe to share across requests and instances.
 
 from __future__ import annotations
 
+import hashlib
 import uuid
-from datetime import datetime, timezone
+from dataclasses import replace
+from datetime import datetime, timedelta, timezone
 from typing import Any, cast
 
-from sqlalchemy import delete, func, select, update
+from sqlalchemy import BigInteger, delete, func, literal, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from pyauthkit.codes import OneTimeCode
+from pyauthkit.codes import CodeAttempt, OneTimeCode, evaluate_code_attempt
 from pyauthkit.lockout import LockoutState
 from pyauthkit.sqlalchemy.models import (
     AccountLockoutModel,
@@ -55,21 +57,36 @@ class SqlCodeStore:
         self._session_factory = session_factory
         self._model = model
 
-    async def create(self, code: OneTimeCode) -> OneTimeCode:
+    async def _lock_user(self, session: AsyncSession, user_id: str) -> None:
+        # There may be no existing rows for a new account. A transaction-scoped
+        # PostgreSQL advisory lock serializes issuance/invalidation even then.
+        scope = f"{self._model.__tablename__}\0{user_id}".encode()
+        key = int.from_bytes(hashlib.sha256(scope).digest()[:8], byteorder="big", signed=True)
+        await session.execute(select(func.pg_advisory_xact_lock(literal(key, type_=BigInteger()))))
+
+    async def issue(self, code: OneTimeCode, *, window_minutes: int, max_codes: int) -> OneTimeCode | None:
         async with self._session_factory() as session:
-            row = self._model(
-                id=uuid.UUID(code.id),
-                user_id=code.user_id,
-                code_hash=code.code_hash,
-                expires_at=code.expires_at,
-                attempt_count=code.attempt_count,
-                used_at=code.used_at,
-                created_at=code.created_at or datetime.now(timezone.utc),
+            # The count must observe commits made while waiting for the advisory lock.
+            await session.connection(execution_options={"isolation_level": "READ COMMITTED"})
+            await self._lock_user(session, code.user_id)
+            now = datetime.now(timezone.utc)
+            since = now - timedelta(minutes=window_minutes)
+            stmt = select(func.count()).where(self._model.user_id == code.user_id, self._model.created_at >= since)
+            if int((await session.execute(stmt)).scalar_one()) >= max_codes:
+                return None
+            await self._invalidate(session, code.user_id, now)
+            session.add(
+                self._model(
+                    id=uuid.UUID(code.id),
+                    user_id=code.user_id,
+                    code_hash=code.code_hash,
+                    expires_at=code.expires_at,
+                    attempt_count=0,
+                    created_at=now,
+                )
             )
-            session.add(row)
             await session.commit()
-            await session.refresh(row)
-            return _to_code(row)
+            return replace(code, attempt_count=0, used_at=None, created_at=now)
 
     async def find_latest_active(self, user_id: str) -> OneTimeCode | None:
         async with self._session_factory() as session:
@@ -86,34 +103,40 @@ class SqlCodeStore:
             row = (await session.execute(stmt)).scalars().first()
             return _to_code(cast("CodeModel", row)) if row is not None else None
 
-    async def count_created_since(self, user_id: str, since: datetime) -> int:
+    async def attempt(self, code_id: str, submitted_hash: str, *, max_attempts: int) -> CodeAttempt:
         async with self._session_factory() as session:
-            stmt = select(func.count()).where(self._model.user_id == user_id, self._model.created_at >= since)
-            return int((await session.execute(stmt)).scalar_one())
-
-    async def save(self, code: OneTimeCode) -> None:
-        async with self._session_factory() as session:
-            stmt = (
-                update(self._model)
-                .where(self._model.id == uuid.UUID(code.id))
-                .values(attempt_count=code.attempt_count, used_at=code.used_at)
+            await session.connection(execution_options={"isolation_level": "READ COMMITTED"})
+            stmt = select(self._model).where(self._model.id == uuid.UUID(code_id)).with_for_update()
+            row = (await session.execute(stmt)).scalars().first()
+            if row is None:
+                return CodeAttempt.REJECTED
+            record = cast("CodeModel", row)
+            result, updated = evaluate_code_attempt(
+                _to_code(record), submitted_hash, max_attempts, datetime.now(timezone.utc)
             )
-            await session.execute(stmt)
+            record.attempt_count = updated.attempt_count
+            record.used_at = updated.used_at
             await session.commit()
+            return result
 
     async def invalidate_active(self, user_id: str) -> None:
         async with self._session_factory() as session:
-            stmt = (
-                update(self._model)
-                .where(
-                    self._model.user_id == user_id,
-                    self._model.used_at.is_(None),
-                    self._model.expires_at > datetime.now(timezone.utc),
-                )
-                .values(used_at=datetime.now(timezone.utc))
-            )
-            await session.execute(stmt)
+            await session.connection(execution_options={"isolation_level": "READ COMMITTED"})
+            await self._lock_user(session, user_id)
+            await self._invalidate(session, user_id, datetime.now(timezone.utc))
             await session.commit()
+
+    async def _invalidate(self, session: AsyncSession, user_id: str, now: datetime) -> None:
+        stmt = (
+            update(self._model)
+            .where(
+                self._model.user_id == user_id,
+                self._model.used_at.is_(None),
+                self._model.expires_at > now,
+            )
+            .values(used_at=now)
+        )
+        await session.execute(stmt)
 
 
 class SqlLockoutStore:

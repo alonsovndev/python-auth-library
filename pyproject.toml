@@ -48,6 +48,7 @@ all = [
 test = [
     "pytest",
     "pytest-cov",
+    "asyncpg>=0.29",
     "pytest-asyncio",
     "httpx2",
     # Temporary test-only constraint: FastAPI imports a deprecated OpenTelemetry module.
@@ -103,6 +104,7 @@ addopts = "--strict-markers -p no:anyio"
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 filterwarnings = ["error"]
+markers = ["integration: tests requiring a disposable real PostgreSQL database"]
 
 [tool.coverage.report]
 fail_under = 80
